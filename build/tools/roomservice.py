@@ -39,6 +39,10 @@ except ImportError:
 
 from xml.etree import ElementTree
 
+dryrun = os.getenv('ROOMSERVICE_DRYRUN') == "true"
+if dryrun:
+    print("Dry run roomservice, no change will be made.")
+
 product = sys.argv[1]
 
 if len(sys.argv) > 2:
@@ -75,7 +79,7 @@ if not depsonly:
     githubreq = urllib.request.Request("https://api.github.com/search/repositories?q=%s+user:LineageOS+in:name+fork:true" % device)
     add_auth(githubreq)
     try:
-        result = json.loads(urllib.request.urlopen(githubreq).read().decode())
+        result = json.loads(urllib.request.urlopen(githubreq, timeout=10).read().decode())
     except urllib.error.URLError:
         print("Failed to search GitHub")
         sys.exit(1)
@@ -178,6 +182,9 @@ def is_in_manifest(projectpath):
     return False
 
 def add_to_manifest(repositories):
+    if dryrun:
+        return
+
     try:
         lm = ElementTree.parse(".repo/local_manifests/roomservice.xml")
         lm = lm.getroot()
@@ -241,7 +248,8 @@ def fetch_dependencies(repo_path):
 
     if len(syncable_repos) > 0:
         print('Syncing dependencies')
-        os.system('repo sync --force-sync %s' % ' '.join(syncable_repos))
+        if not dryrun:
+            os.system('repo sync --force-sync %s' % ' '.join(syncable_repos))
 
     for deprepo in verify_repos:
         fetch_dependencies(deprepo)
@@ -259,7 +267,7 @@ def get_default_or_fallback_revision(repo_name):
 
     githubreq = urllib.request.Request("https://api.github.com/repos/AlphaDroid-devices/" + repo_name + "/branches")
     add_auth(githubreq)
-    result = json.loads(urllib.request.urlopen(githubreq).read().decode())
+    result = json.loads(urllib.request.urlopen(githubreq, timeout=5).read().decode())
     if has_branch(result, default_revision):
         return default_revision
 
@@ -277,7 +285,7 @@ def get_default_or_fallback_revision(repo_name):
     for branch in [branch['name'] for branch in result]:
         print(branch)
     print("Use the ROOMSERVICE_BRANCHES environment variable to specify a list of fallback branches.")
-    sys.exit()
+    return ""
 
 if depsonly:
     repo_path = get_from_manifest(device)
@@ -297,6 +305,12 @@ else:
             manufacturer = repo_name.replace("android_device_", "").replace("_" + device, "")
             repo_path = "device/%s/%s" % (manufacturer, device)
             revision = get_default_or_fallback_revision(repo_name)
+            if revision == "":
+                # Some devices have the same codename but shipped a long time ago and may not have
+                # a current branch set up.
+                # Continue looking up all repositories until a match is found or no repos are left
+                # to check.
+                continue
 
             device_repository = {'repository':repo_name,'target_path':repo_path,'branch':revision}
             add_to_manifest([device_repository])

@@ -44,3 +44,5 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
 # SystemUI plugins
 PRODUCT_PACKAGES += \
     QuickAccessWallet
+
+PRODUCT_PACKAGE_OVERLAYS += vendor/lineage/overlay/mobile
